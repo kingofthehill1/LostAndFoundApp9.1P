@@ -1,0 +1,667 @@
+========================================
+FILE: CreateAdvertActivity.kt
+========================================
+
+package com.tph.lostandfoundapp
+
+import android.net.Uri
+import android.os.Bundle
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.RadioButton
+import android.widget.Spinner
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+
+class CreateAdvertActivity : AppCompatActivity() {
+
+    private lateinit var databaseHelper: DatabaseHelper
+
+    private lateinit var rbLost: RadioButton
+    private lateinit var rbFound: RadioButton
+    private lateinit var spinnerCategory: Spinner
+    private lateinit var etName: EditText
+    private lateinit var etPhone: EditText
+    private lateinit var etDescription: EditText
+    private lateinit var etItemDate: EditText
+    private lateinit var etLocation: EditText
+    private lateinit var ivSelectedImage: ImageView
+    private lateinit var btnChooseImage: Button
+    private lateinit var btnSaveAdvert: Button
+
+    private var selectedImageUri: Uri? = null
+
+    private val imagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            selectedImageUri = uri
+
+            contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+
+            ivSelectedImage.setImageURI(uri)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_create_advert)
+
+        databaseHelper = DatabaseHelper(this)
+
+        rbLost = findViewById(R.id.rbLost)
+        rbFound = findViewById(R.id.rbFound)
+        spinnerCategory = findViewById(R.id.spinnerCategory)
+        etName = findViewById(R.id.etName)
+        etPhone = findViewById(R.id.etPhone)
+        etDescription = findViewById(R.id.etDescription)
+        etItemDate = findViewById(R.id.etItemDate)
+        etLocation = findViewById(R.id.etLocation)
+        ivSelectedImage = findViewById(R.id.ivSelectedImage)
+        btnChooseImage = findViewById(R.id.btnChooseImage)
+        btnSaveAdvert = findViewById(R.id.btnSaveAdvert)
+
+        setupCategorySpinner()
+
+        btnChooseImage.setOnClickListener {
+            imagePickerLauncher.launch(arrayOf("image/*"))
+        }
+
+        btnSaveAdvert.setOnClickListener {
+            saveAdvert()
+        }
+    }
+
+    private fun setupCategorySpinner() {
+        val categories = arrayOf(
+            "Electronics",
+            "Pets",
+            "Wallets",
+            "Keys",
+            "Bags",
+            "Documents",
+            "Other"
+        )
+
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            categories
+        )
+
+        spinnerCategory.adapter = adapter
+    }
+
+    private fun saveAdvert() {
+        val postType = if (rbLost.isChecked) "Lost" else "Found"
+        val category = spinnerCategory.selectedItem.toString()
+        val name = etName.text.toString().trim()
+        val phone = etPhone.text.toString().trim()
+        val description = etDescription.text.toString().trim()
+        val itemDate = etItemDate.text.toString().trim()
+        val location = etLocation.text.toString().trim()
+        val imageUriString = selectedImageUri?.toString() ?: ""
+
+        if (name.isEmpty() || phone.isEmpty() || description.isEmpty() ||
+            itemDate.isEmpty() || location.isEmpty()
+        ) {
+            Toast.makeText(this, "Please fill in all fields", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (imageUriString.isEmpty()) {
+            Toast.makeText(this, "Please choose an image", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val success = databaseHelper.insertItem(
+            postType = postType,
+            name = name,
+            phone = phone,
+            description = description,
+            itemDate = itemDate,
+            location = location,
+            category = category,
+            imageUri = imageUriString
+        )
+
+        if (success) {
+            Toast.makeText(this, "Advert saved successfully", Toast.LENGTH_SHORT).show()
+            finish()
+        } else {
+            Toast.makeText(this, "Error saving advert", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+
+========================================
+FILE: DatabaseHelper.kt
+========================================
+
+package com.tph.lostandfoundapp
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class DatabaseHelper(context: Context) :
+    SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+
+    companion object {
+        private const val DATABASE_NAME = "lost_found.db"
+        private const val DATABASE_VERSION = 1
+
+        private const val TABLE_NAME = "lost_found_items"
+
+        private const val COL_ID = "id"
+        private const val COL_POST_TYPE = "post_type"
+        private const val COL_NAME = "name"
+        private const val COL_PHONE = "phone"
+        private const val COL_DESCRIPTION = "description"
+        private const val COL_ITEM_DATE = "item_date"
+        private const val COL_LOCATION = "location"
+        private const val COL_CATEGORY = "category"
+        private const val COL_IMAGE_URI = "image_uri"
+        private const val COL_CREATED_AT = "created_at"
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        val createTableQuery = """
+            CREATE TABLE $TABLE_NAME (
+                $COL_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COL_POST_TYPE TEXT NOT NULL,
+                $COL_NAME TEXT NOT NULL,
+                $COL_PHONE TEXT NOT NULL,
+                $COL_DESCRIPTION TEXT NOT NULL,
+                $COL_ITEM_DATE TEXT NOT NULL,
+                $COL_LOCATION TEXT NOT NULL,
+                $COL_CATEGORY TEXT NOT NULL,
+                $COL_IMAGE_URI TEXT NOT NULL,
+                $COL_CREATED_AT TEXT NOT NULL
+            )
+        """.trimIndent()
+
+        db.execSQL(createTableQuery)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS $TABLE_NAME")
+        onCreate(db)
+    }
+
+    fun insertItem(
+        postType: String,
+        name: String,
+        phone: String,
+        description: String,
+        itemDate: String,
+        location: String,
+        category: String,
+        imageUri: String
+    ): Boolean {
+        val db = writableDatabase
+
+        val currentTime = SimpleDateFormat(
+            "dd/MM/yyyy hh:mm a",
+            Locale.getDefault()
+        ).format(Date())
+
+        val values = ContentValues().apply {
+            put(COL_POST_TYPE, postType)
+            put(COL_NAME, name)
+            put(COL_PHONE, phone)
+            put(COL_DESCRIPTION, description)
+            put(COL_ITEM_DATE, itemDate)
+            put(COL_LOCATION, location)
+            put(COL_CATEGORY, category)
+            put(COL_IMAGE_URI, imageUri)
+            put(COL_CREATED_AT, currentTime)
+        }
+
+        val result = db.insert(TABLE_NAME, null, values)
+        return result != -1L
+    }
+
+    fun getAllItems(): ArrayList<LostFoundItem> {
+        val itemList = ArrayList<LostFoundItem>()
+        val db = readableDatabase
+
+        val cursor = db.rawQuery(
+            "SELECT * FROM $TABLE_NAME ORDER BY $COL_ID DESC",
+            null
+        )
+
+        if (cursor.moveToFirst()) {
+            do {
+                itemList.add(cursorToItem(cursor))
+            } while (cursor.moveToNext())
+        }
+
+        cursor.close()
+        return itemList
+    }
+
+    fun getItemsByCategory(category: String): ArrayList<LostFoundItem> {
+        if (category == "All") {
+            return getAllItems()
+        }
+
+        val itemList = ArrayList<LostFoundItem>()
+        val db = readableDatabase
+
+        val cursor = db.rawQuery(
+            "SELECT * FROM $TABLE_NAME WHERE $COL_CATEGORY = ? ORDER BY $COL_ID DESC",
+            arrayOf(category)
+        )
+
+        if (cursor.moveToFirst()) {
+            do {
+                itemList.add(cursorToItem(cursor))
+            } while (cursor.moveToNext())
+        }
+
+        cursor.close()
+        return itemList
+    }
+
+    fun getItemById(id: Int): LostFoundItem? {
+        val db = readableDatabase
+
+        val cursor = db.rawQuery(
+            "SELECT * FROM $TABLE_NAME WHERE $COL_ID = ?",
+            arrayOf(id.toString())
+        )
+
+        val item = if (cursor.moveToFirst()) {
+            cursorToItem(cursor)
+        } else {
+            null
+        }
+
+        cursor.close()
+        return item
+    }
+
+    fun deleteItem(id: Int): Boolean {
+        val db = writableDatabase
+
+        val result = db.delete(
+            TABLE_NAME,
+            "$COL_ID = ?",
+            arrayOf(id.toString())
+        )
+
+        return result > 0
+    }
+
+    private fun cursorToItem(cursor: android.database.Cursor): LostFoundItem {
+        return LostFoundItem(
+            id = cursor.getInt(cursor.getColumnIndexOrThrow(COL_ID)),
+            postType = cursor.getString(cursor.getColumnIndexOrThrow(COL_POST_TYPE)),
+            name = cursor.getString(cursor.getColumnIndexOrThrow(COL_NAME)),
+            phone = cursor.getString(cursor.getColumnIndexOrThrow(COL_PHONE)),
+            description = cursor.getString(cursor.getColumnIndexOrThrow(COL_DESCRIPTION)),
+            itemDate = cursor.getString(cursor.getColumnIndexOrThrow(COL_ITEM_DATE)),
+            location = cursor.getString(cursor.getColumnIndexOrThrow(COL_LOCATION)),
+            category = cursor.getString(cursor.getColumnIndexOrThrow(COL_CATEGORY)),
+            imageUri = cursor.getString(cursor.getColumnIndexOrThrow(COL_IMAGE_URI)),
+            createdAt = cursor.getString(cursor.getColumnIndexOrThrow(COL_CREATED_AT))
+        )
+    }
+}
+
+
+========================================
+FILE: ItemDetailActivity.kt
+========================================
+
+package com.tph.lostandfoundapp
+
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+
+class ItemDetailActivity : AppCompatActivity() {
+
+    private lateinit var databaseHelper: DatabaseHelper
+
+    private lateinit var ivDetailImage: ImageView
+    private lateinit var tvDetailPostTypeCategory: TextView
+    private lateinit var tvDetailDescription: TextView
+    private lateinit var tvDetailName: TextView
+    private lateinit var tvDetailPhone: TextView
+    private lateinit var tvDetailItemDate: TextView
+    private lateinit var tvDetailLocation: TextView
+    private lateinit var tvDetailCreatedAt: TextView
+    private lateinit var btnRemoveItem: Button
+
+    private var itemId: Int = -1
+    private var currentItem: LostFoundItem? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_item_detail)
+
+        databaseHelper = DatabaseHelper(this)
+
+        ivDetailImage = findViewById(R.id.ivDetailImage)
+        tvDetailPostTypeCategory = findViewById(R.id.tvDetailPostTypeCategory)
+        tvDetailDescription = findViewById(R.id.tvDetailDescription)
+        tvDetailName = findViewById(R.id.tvDetailName)
+        tvDetailPhone = findViewById(R.id.tvDetailPhone)
+        tvDetailItemDate = findViewById(R.id.tvDetailItemDate)
+        tvDetailLocation = findViewById(R.id.tvDetailLocation)
+        tvDetailCreatedAt = findViewById(R.id.tvDetailCreatedAt)
+        btnRemoveItem = findViewById(R.id.btnRemoveItem)
+
+        itemId = intent.getIntExtra("item_id", -1)
+
+        if (itemId == -1) {
+            Toast.makeText(this, "Item not found", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        loadItemDetails()
+
+        btnRemoveItem.setOnClickListener {
+            confirmRemoveItem()
+        }
+    }
+
+    private fun loadItemDetails() {
+        currentItem = databaseHelper.getItemById(itemId)
+
+        val item = currentItem
+
+        if (item == null) {
+            Toast.makeText(this, "Item not found", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        tvDetailPostTypeCategory.text = "${item.postType} - ${item.category}"
+        tvDetailDescription.text = item.description
+        tvDetailName.text = "Name: ${item.name}"
+        tvDetailPhone.text = "Phone: ${item.phone}"
+        tvDetailItemDate.text = "Date lost/found: ${item.itemDate}"
+        tvDetailLocation.text = "Location: ${item.location}"
+        tvDetailCreatedAt.text = "Posted: ${item.createdAt}"
+
+        try {
+            ivDetailImage.setImageURI(Uri.parse(item.imageUri))
+        } catch (e: Exception) {
+            ivDetailImage.setImageResource(android.R.drawable.ic_menu_gallery)
+        }
+    }
+
+    private fun confirmRemoveItem() {
+        AlertDialog.Builder(this)
+            .setTitle("Remove Item")
+            .setMessage("Remove this advert from the lost and found list?")
+            .setPositiveButton("Remove") { _, _ ->
+                removeItem()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun removeItem() {
+        val success = databaseHelper.deleteItem(itemId)
+
+        if (success) {
+            Toast.makeText(this, "Item removed", Toast.LENGTH_SHORT).show()
+            finish()
+        } else {
+            Toast.makeText(this, "Could not remove item", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+
+========================================
+FILE: ItemListActivity.kt
+========================================
+
+package com.tph.lostandfoundapp
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+
+class ItemListActivity : AppCompatActivity() {
+
+    private lateinit var databaseHelper: DatabaseHelper
+    private lateinit var spinnerFilterCategory: Spinner
+    private lateinit var rvItems: RecyclerView
+    private lateinit var tvEmptyList: TextView
+    private lateinit var adapter: LostFoundAdapter
+
+    private val categories = arrayOf(
+        "All",
+        "Electronics",
+        "Pets",
+        "Wallets",
+        "Keys",
+        "Bags",
+        "Documents",
+        "Other"
+    )
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_item_list)
+
+        databaseHelper = DatabaseHelper(this)
+
+        spinnerFilterCategory = findViewById(R.id.spinnerFilterCategory)
+        rvItems = findViewById(R.id.rvItems)
+        tvEmptyList = findViewById(R.id.tvEmptyList)
+
+        setupRecyclerView()
+        setupFilterSpinner()
+        loadItems("All")
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        if (::spinnerFilterCategory.isInitialized) {
+            loadItems(spinnerFilterCategory.selectedItem.toString())
+        }
+    }
+
+    private fun setupRecyclerView() {
+        adapter = LostFoundAdapter(ArrayList()) { selectedItem ->
+            val intent = Intent(this, ItemDetailActivity::class.java)
+            intent.putExtra("item_id", selectedItem.id)
+            startActivity(intent)
+        }
+
+        rvItems.layoutManager = LinearLayoutManager(this)
+        rvItems.adapter = adapter
+    }
+
+    private fun setupFilterSpinner() {
+        val spinnerAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            categories
+        )
+
+        spinnerFilterCategory.adapter = spinnerAdapter
+
+        spinnerFilterCategory.onItemSelectedListener =
+            object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val selectedCategory = categories[position]
+                    loadItems(selectedCategory)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) {
+                }
+            }
+    }
+
+    private fun loadItems(category: String) {
+        val items = databaseHelper.getItemsByCategory(category)
+
+        adapter.updateItems(items)
+
+        if (items.isEmpty()) {
+            tvEmptyList.visibility = View.VISIBLE
+            rvItems.visibility = View.GONE
+        } else {
+            tvEmptyList.visibility = View.GONE
+            rvItems.visibility = View.VISIBLE
+        }
+    }
+}
+
+
+========================================
+FILE: LostFoundAdapter.kt
+========================================
+
+package com.tph.lostandfoundapp
+
+import android.net.Uri
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+
+class LostFoundAdapter(
+    private var itemList: ArrayList<LostFoundItem>,
+    private val onItemClick: (LostFoundItem) -> Unit
+) : RecyclerView.Adapter<LostFoundAdapter.LostFoundViewHolder>() {
+
+    class LostFoundViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val ivItemImage: ImageView = itemView.findViewById(R.id.ivItemImage)
+        val tvPostTypeCategory: TextView = itemView.findViewById(R.id.tvPostTypeCategory)
+        val tvItemDescription: TextView = itemView.findViewById(R.id.tvItemDescription)
+        val tvItemLocation: TextView = itemView.findViewById(R.id.tvItemLocation)
+        val tvCreatedAt: TextView = itemView.findViewById(R.id.tvCreatedAt)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LostFoundViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_lost_found, parent, false)
+
+        return LostFoundViewHolder(view)
+    }
+
+    override fun onBindViewHolder(holder: LostFoundViewHolder, position: Int) {
+        val item = itemList[position]
+
+        holder.tvPostTypeCategory.text = "${item.postType} - ${item.category}"
+        holder.tvItemDescription.text = item.description
+        holder.tvItemLocation.text = "Location: ${item.location}"
+        holder.tvCreatedAt.text = "Posted: ${item.createdAt}"
+
+        try {
+            holder.ivItemImage.setImageURI(Uri.parse(item.imageUri))
+        } catch (e: Exception) {
+            holder.ivItemImage.setImageResource(android.R.drawable.ic_menu_gallery)
+        }
+
+        holder.itemView.setOnClickListener {
+            onItemClick(item)
+        }
+    }
+
+    override fun getItemCount(): Int {
+        return itemList.size
+    }
+
+    fun updateItems(newItems: ArrayList<LostFoundItem>) {
+        itemList = newItems
+        notifyDataSetChanged()
+    }
+}
+
+
+========================================
+FILE: LostFoundItem.kt
+========================================
+
+package com.tph.lostandfoundapp
+
+data class LostFoundItem(
+    val id: Int,
+    val postType: String,
+    val name: String,
+    val phone: String,
+    val description: String,
+    val itemDate: String,
+    val location: String,
+    val category: String,
+    val imageUri: String,
+    val createdAt: String
+)
+
+
+========================================
+FILE: MainActivity.kt
+========================================
+
+package com.tph.lostandfoundapp
+
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Button
+import androidx.appcompat.app.AppCompatActivity
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var btnCreateAdvert: Button
+    private lateinit var btnShowItems: Button
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        btnCreateAdvert = findViewById(R.id.btnCreateAdvert)
+        btnShowItems = findViewById(R.id.btnShowItems)
+
+        btnCreateAdvert.setOnClickListener {
+            val intent = Intent(this, CreateAdvertActivity::class.java)
+            startActivity(intent)
+        }
+
+        btnShowItems.setOnClickListener {
+            val intent = Intent(this, ItemListActivity::class.java)
+            startActivity(intent)
+        }
+    }
+}
